@@ -1,6 +1,25 @@
 <?php
 define('APP_ACCESO', true);
-require_once 'config/datos_demo.php';
+require_once 'includes/funciones.php';
+require_once 'clases/Conexion.php';
+
+requerir_sesion(['estudiante', 'docente', 'laboratorista']);
+$sesion = usuario_sesion();
+
+// Lista de equipos desde la base de datos. "prestado" indica si hay un préstamo activo.
+$equiposBd = [];
+$errorBd = '';
+try {
+    $equiposBd = Conexion::obtener()->query(
+        "SELECT e.codigo_inventario, e.nombre, e.en_reparacion,
+                EXISTS (SELECT 1 FROM prestamos p WHERE p.id_equipo = e.id_equipo AND p.estado <> 'Devuelto') AS prestado
+         FROM equipos e
+         ORDER BY e.codigo_inventario"
+    )->fetchAll();
+} catch (Throwable $e) {
+    error_log('Lista de equipos: ' . $e->getMessage());
+    $errorBd = 'No se pudo cargar la lista de equipos. Intenta más tarde.';
+}
 $titulo = 'Solicitar préstamo';
 $descripcion = 'Formulario para crear o modificar un préstamo de equipo del laboratorio con su código de inventario.';
 $pagina_actual = 'principal_formulario.php';
@@ -9,6 +28,9 @@ require_once 'includes/encabezado.php';
     <div class="eq02-dos-columnas">
       <section class="eq02-formulario">
         <h1>Solicitar préstamo de equipo</h1>
+        <?php if ($errorBd !== ''): ?>
+        <p class="eq02-errores" role="alert"><?= escapar($errorBd) ?></p>
+        <?php endif; ?>
         <form action="procesar_principal.php" method="post">
           <p class="eq02-nota">Los campos marcados con <span class="eq02-obligatorio">*</span> son obligatorios.</p>
           <fieldset>
@@ -21,7 +43,7 @@ require_once 'includes/encabezado.php';
               </div>
               <div class="eq02-campo">
                 <label for="correo_estudiante">Correo del estudiante <span class="eq02-obligatorio" aria-hidden="true">*</span></label>
-                <input type="email" id="correo_estudiante" name="correo_estudiante" required maxlength="100" autocomplete="email" placeholder="nombre.apellido@utp.ac.pa" pattern=".+@utp\.ac\.pa" title="Correo institucional del estudiante, termina en @utp.ac.pa" aria-describedby="eq02-ayuda-correo-estudiante">
+                <input type="email" id="correo_estudiante" name="correo_estudiante" value="<?= escapar($sesion['correo']) ?>" required maxlength="100" autocomplete="email" placeholder="nombre.apellido@utp.ac.pa" pattern=".+@utp\.ac\.pa" title="Correo institucional del estudiante, termina en @utp.ac.pa" aria-describedby="eq02-ayuda-correo-estudiante">
                 <span class="eq02-ayuda" id="eq02-ayuda-correo-estudiante">Solo correos institucionales que terminan en @utp.ac.pa.</span>
               </div>
             </div>
@@ -32,14 +54,8 @@ require_once 'includes/encabezado.php';
               <label for="codigo_inventario">Equipo <span class="eq02-obligatorio" aria-hidden="true">*</span></label>
               <select id="codigo_inventario" name="codigo_inventario" required>
                 <option value="">Seleccione un equipo</option>
-<?php foreach ($equipos as $codigo => $e): ?>
-<?php $prestado = false; ?>
-<?php foreach ($prestamos as $p): ?>
-<?php if ($p['codigo'] === $codigo && $p['estado'] !== 'Devuelto'): ?>
-<?php $prestado = true; ?>
-<?php endif; ?>
-<?php endforeach; ?>
-                <option value="<?= escapar($codigo) ?>"><?= escapar($codigo) ?> · <?= escapar($e['nombre']) ?><?= $e['en_reparacion'] ? ' (en reparación)' : ($prestado ? ' (prestado)' : '') ?></option>
+<?php foreach ($equiposBd as $e): ?>
+                <option value="<?= escapar($e['codigo_inventario']) ?>"><?= escapar($e['codigo_inventario']) ?> · <?= escapar($e['nombre']) ?><?= $e['en_reparacion'] ? ' (en reparación)' : ($e['prestado'] ? ' (prestado)' : '') ?></option>
 <?php endforeach; ?>
               </select>
             </div>

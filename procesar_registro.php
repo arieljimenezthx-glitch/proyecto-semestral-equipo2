@@ -1,6 +1,7 @@
 <?php
 define('APP_ACCESO', true);
 require_once 'includes/funciones.php';
+require_once 'clases/Conexion.php';
 
 // Solo se aceptan envíos por POST; cualquier otro acceso vuelve al formulario.
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -127,9 +128,34 @@ if (!$acepta_reglamento) {
 }
 
 if (count($errores) === 0) {
-    // La contraseña nunca se muestra ni se guarda en texto plano.
-    // Sin base de datos todavía: el hash se guardará en el Hito #3.
+    // La contraseña nunca se muestra ni se guarda en texto plano: solo se guarda su hash.
     $hash = password_hash($contrasena, PASSWORD_DEFAULT);
+    try {
+        $pdo = Conexion::obtener();
+        $pdo->beginTransaction();
+        $insertar = $pdo->prepare(
+            'INSERT INTO usuarios (nombre, correo, contrasena_hash, rol) VALUES (:nombre, :correo, :hash, :rol)'
+        );
+        $insertar->execute([
+            ':nombre' => mb_substr($nombre . ' ' . $apellido, 0, 100),
+            ':correo' => $correo,
+            ':hash' => $hash,
+            ':rol' => 'estudiante',
+        ]);
+        $idNuevo = (int) $pdo->lastInsertId();
+        registrar_auditoria($pdo, $idNuevo, 'insertar', 'usuarios', $idNuevo, 'Registro de estudiante');
+        $pdo->commit();
+    } catch (PDOException $e) {
+        if (isset($pdo) && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        // 1062 es la violación de una clave única: ya existe una cuenta con ese correo.
+        if (isset($e->errorInfo[1]) && (int) $e->errorInfo[1] === 1062) {
+            $errores[] = 'Ya existe una cuenta con ese correo.';
+        } else {
+            $errores[] = mensaje_error_bd($e);
+        }
+    }
 }
 
 $titulo = count($errores) > 0 ? 'Revisa el registro' : 'Cuenta creada';
@@ -151,7 +177,7 @@ require_once 'includes/encabezado.php';
         <li>Teléfono: <?= escapar($telefono) ?></li>
         <li>Semestre: <?= escapar($semestre) ?></li>
       </ul>
-      <p class="eq02-nota">Demostración: los datos todavía no se guardan en base de datos. Eso llega en el Hito #3.</p>
+      <p class="eq02-nota">La cuenta quedó guardada en la base de datos. La contraseña se guardó solo como hash.</p>
       <p><a href="login.php?rol=<?= escapar($rol) ?>" class="eq02-boton">Iniciar sesión</a></p>
 <?php endif; ?>
     </section>
