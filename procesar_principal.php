@@ -1,9 +1,13 @@
 <?php
 define('APP_ACCESO', true);
 require_once 'includes/funciones.php';
-require_once 'config/datos_demo.php';
+require_once 'clases/Conexion.php';
 require_once 'clases/Equipo.php';
 require_once 'clases/Prestamo.php';
+
+// Solo una cuenta con sesión puede pedir un préstamo, y solo para sí misma.
+requerir_sesion(['estudiante', 'docente', 'laboratorista']);
+$sesion = usuario_sesion();
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirigir('principal_formulario.php');
@@ -22,6 +26,10 @@ if ($accesorios === '') {
     $accesorios = '0';
 }
 
+// Reglas de la solicitud (las mismas que aplica el procedimiento sp_registrar_prestamo).
+$max_equipos = 3;
+$max_dias = 3;
+
 $errores = [];
 
 if (!preg_match('/^[0-9]{1,2}-[0-9]{1,4}-[0-9]{1,6}$/', $cedula)) {
@@ -29,20 +37,41 @@ if (!preg_match('/^[0-9]{1,2}-[0-9]{1,4}-[0-9]{1,6}$/', $cedula)) {
 }
 if (filter_var($correo, FILTER_VALIDATE_EMAIL) === false || !preg_match('/@utp\.ac\.pa$/', $correo)) {
     $errores[] = 'El correo del estudiante debe ser institucional, que termina en @utp.ac.pa.';
+} elseif ($correo !== $sesion['correo']) {
+    $errores[] = 'Solo puedes solicitar préstamos con tu propia cuenta de SIGEL.';
 }
 
-$equipo = null;
+// Equipo: se busca en la base de datos con una sentencia preparada.
+$fila = null;
+$fallaBd = false;
 if (!preg_match('/^[A-Z]{3}-[0-9]{5}$/', $codigo)) {
     $errores[] = 'El código de inventario debe tener 3 letras mayúsculas, guion y 5 números.';
-} elseif (!isset($equipos[$codigo])) {
-    $errores[] = 'El código de inventario no existe.';
 } else {
-    $equipo = new Equipo($codigo, $equipos[$codigo]['nombre'], $equipos[$codigo]['categoria'], $equipos[$codigo]['en_reparacion']);
-    if (!$equipo->estaDisponible()) {
-        $errores[] = 'Equipo no disponible.';
+    try {
+        $consulta = Conexion::obtener()->prepare(
+            "SELECT e.id_equipo, e.codigo_inventario, e.nombre, c.nombre AS categoria,
+                    e.en_reparacion, e.lugar_retiro,
+                    EXISTS (SELECT 1 FROM prestamos p WHERE p.id_equipo = e.id_equipo AND p.estado <> 'Devuelto') AS prestado
+             FROM equipos e
+             JOIN categorias c ON c.id_categoria = e.id_categoria
+             WHERE e.codigo_inventario = :codigo"
+        );
+        $consulta->execute([':codigo' => $codigo]);
+        $fila = $consulta->fetch() ?: null;
+    } catch (Throwable $e) {
+        error_log('Consulta de equipo: ' . $e->getMessage());
+        $fallaBd = true;
+        $errores[] = 'No se pudo consultar el inventario. Intenta más tarde.';
     }
-    foreach ($prestamos as $p) {
-        if ($p['codigo'] === $codigo && $p['estado'] !== 'Devuelto') {
+
+    if (!$fallaBd && $fila === null) {
+        $errores[] = 'El código de inventario no existe.';
+    } elseif ($fila !== null) {
+        $equipo = new Equipo($fila['codigo_inventario'], $fila['nombre'], $fila['categoria'], (bool) $fila['en_reparacion']);
+        if (!$equipo->estaDisponible()) {
+            $errores[] = 'Equipo no disponible.';
+        }
+        if ((bool) $fila['prestado']) {
             $errores[] = 'Equipo no disponible: ya está prestado.';
         }
     }
@@ -59,8 +88,8 @@ if ($prestamo->getFechaPrestamo() === null || $prestamo->getFechaDevolucion() ==
     $dias = (strtotime($prestamo->getFechaDevolucion()) - strtotime($prestamo->getFechaPrestamo())) / 86400;
     if ($dias < 0) {
         $errores[] = 'Las fechas del préstamo no son válidas: la devolución no puede ser anterior al préstamo.';
-    } elseif ($dias > $parametros['max_dias']) {
-        $errores[] = 'La devolución no puede ser más de ' . $parametros['max_dias'] . ' días después del préstamo.';
+    } elseif ($dias > $max_dias) {
+        $errores[] = 'La devolución no puede ser más de ' . $max_dias . ' días después del préstamo.';
     }
 }
 
@@ -71,24 +100,26 @@ if (strlen($motivo) < 10 || strlen($motivo) > 300) {
     $errores[] = 'El motivo debe tener entre 10 y 300 caracteres.';
 }
 
-$activos = 0;
-$vencido = false;
-foreach ($prestamos as $p) {
-    if (isset($p['correo']) && $p['correo'] === $correo) {
-        $registro = new Prestamo($p['codigo'], $p['correo'], $p['salida'], $p['devolucion'], $p['estado']);
-        if ($p['estado'] !== 'Devuelto') {
-            $activos++;
-        }
-        if ($registro->estaVencido()) {
-            $vencido = true;
-        }
+// Si todo está bien, el procedimiento vuelve a revisar las reglas dentro de una transacción
+// y registra el préstamo. Así una solicitud simultánea no puede tomar el mismo equipo.
+$idPrestamo = null;
+if (count($errores) === 0) {
+    try {
+        $pdo = Conexion::obtener();
+        $llamada = $pdo->prepare('CALL sp_registrar_prestamo(:usuario, :equipo, :tipo, :salida, :devolucion, :motivo, @id_prestamo)');
+        $llamada->execute([
+            ':usuario' => $sesion['id'],
+            ':equipo' => (int) $fila['id_equipo'],
+            ':tipo' => $tipo,
+            ':salida' => $fecha_prestamo,
+            ':devolucion' => $fecha_devolucion,
+            ':motivo' => $motivo,
+        ]);
+        $llamada->closeCursor();
+        $idPrestamo = (int) $pdo->query('SELECT @id_prestamo')->fetchColumn();
+    } catch (PDOException $e) {
+        $errores[] = mensaje_error_bd($e);
     }
-}
-if ($vencido) {
-    $errores[] = 'Tienes un préstamo vencido. No puedes solicitar otro hasta devolverlo.';
-}
-if ($activos >= $parametros['max_equipos']) {
-    $errores[] = 'Ya tienes el máximo de ' . $parametros['max_equipos'] . ' equipos prestados.';
 }
 
 $titulo = 'Solicitud de préstamo';
@@ -100,18 +131,19 @@ require_once 'includes/encabezado.php';
 <?php if (count($errores) > 0): ?>
       <h1>No se pudo registrar el préstamo</h1>
       <?= mostrar_errores($errores) ?>
-      <p><a href="principal_formulario.php?rol=<?= escapar($rol) ?>" class="eq02-boton">Volver al formulario</a></p>
+      <p><a href="principal_formulario.php?rol=<?= escapar($sesion['rol']) ?>" class="eq02-boton">Volver al formulario</a></p>
 <?php else: ?>
       <h1>Préstamo registrado</h1>
       <ul>
-        <li>Equipo: <?= escapar($equipo->getCodigo()) ?> (<?= escapar($equipo->getNombre()) ?>)</li>
-        <li>Lugar de retiro: <?= escapar($equipos[$codigo]['lugar']) ?></li>
-        <li>Estudiante: <?= escapar($correo) ?></li>
-        <li>Préstamo: <?= escapar(formatear_fecha($prestamo->getFechaPrestamo())) ?></li>
-        <li>Devolución: <?= escapar(formatear_fecha($prestamo->getFechaDevolucion())) ?></li>
+        <li>Número de préstamo: <?= escapar((string) $idPrestamo) ?></li>
+        <li>Equipo: <?= escapar($fila['codigo_inventario']) ?> (<?= escapar($fila['nombre']) ?>)</li>
+        <li>Lugar de retiro: <?= escapar($fila['lugar_retiro']) ?></li>
+        <li>Estudiante: <?= escapar($sesion['correo']) ?></li>
+        <li>Préstamo: <?= escapar(formatear_fecha($fecha_prestamo)) ?></li>
+        <li>Devolución: <?= escapar(formatear_fecha($fecha_devolucion)) ?></li>
         <li>Accesorios: <?= escapar($accesorios) ?></li>
       </ul>
-      <p class="eq02-nota">Demostración: el préstamo todavía no se guarda en base de datos. Eso llega en el Hito #3.</p>
+      <p class="eq02-nota">El préstamo quedó guardado en la base de datos sigel.</p>
 <?php endif; ?>
     </section>
 <?php require_once 'includes/pie.php'; ?>
