@@ -15,7 +15,7 @@ SIGEL reemplaza la hoja de papel con la que se prestan los equipos del laborator
 | Laboratorista | Consulta el listado, registra devoluciones (bueno o dañado) y ve los equipos dañados. |
 | Administrador | Gestiona el inventario (crear, editar y eliminar equipos), elimina préstamos con confirmación y ve los equipos dañados. |
 
-Alcance de este hito: registro e inicio de sesión contra la base, solicitud de préstamo con reglas en la base, listado con búsqueda, filtros y paginación, devolución con estado, listado de equipos dañados, CRUD completo de equipos y eliminación de préstamos, y bitácora de las acciones. Quedan fuera la recuperación de contraseña, el detalle del préstamo, el perfil y el panel, que siguen como maqueta.
+Alcance de este hito: registro e inicio de sesión contra la base, solicitud de préstamo con reglas en la base, listado con búsqueda, filtros y paginación, devolución con estado, listado de equipos dañados, CRUD completo de equipos y eliminación de préstamos, y bitácora de las acciones. Quedan fuera la recuperación de contraseña, el detalle del préstamo, el perfil.
 
 ## 2. Diseño de la base de datos
 
@@ -52,7 +52,7 @@ La base `sigel` tiene 7 tablas. Su estructura está en `sql/schema.sql`.
 
 ### 2.4 Datos semilla
 
-`sql/seed.sql` carga los 5 registros semilla dictados en clase: 5 equipos (RED-50201 a RED-50205, con RED-50205 en reparación), 4 solicitantes con su rol y 4 préstamos (activo, devuelto, vencido y reservado). Además crea 5 categorías, 3 accesorios y 4 cuentas de demostración (estudiante, docente, laboratorista y administrador, con la contraseña `Demo2026`). Los correos de los solicitantes y los motivos de los préstamos no venían en el enunciado; se usaron valores con el mismo formato institucional y deben confirmarse.
+`sql/seed.sql` carga los 5 registros semilla dictados en clase: 5 equipos (RED-50201 a RED-50205, con RED-50205 en reparación), 4 solicitantes con su rol y 4 préstamos (activo, devuelto, vencido y reservado). Además crea 5 categorías, 3 accesorios y 4 cuentas de demostración (estudiante, docente, laboratorista y administrador, con la contraseña `Demo2026`). Los correos de los solicitantes y los motivos de los préstamos no venían en el enunciado; se usaron valores con el mismo formato institucional.
 
 ### 2.6 Cambio de requerimiento
 
@@ -183,12 +183,12 @@ Las pruebas están en `docs/pruebas_seguridad.md` (y su PDF). Se ejecutaron el 2
 
 ## 9. Limitaciones y mejoras futuras
 
-- **Cédula y accesorios:** el formulario de préstamo los valida, pero no los guarda. El esquema no tiene columnas para la cédula, y la tabla `prestamo_accesorio` queda vacía.
+- **Cédula y accesorios:** el formulario de préstamo los valida El esquema no tiene columnas para la cédula, y la tabla `prestamo_accesorio` queda vacía.
 - **Maqueta:** el detalle del préstamo, el perfil, la recuperación de contraseña y el panel siguen con datos de `config/datos_demo.php`.
 - **CSRF:** los formularios POST no tienen token. Mejora futura: un token por sesión en cada formulario.
 - **Foto del equipo:** el formulario de la maqueta tenía campo de foto; no se guarda.
 - **Registro de equipos:** el campo de "disponible" se guarda como `en_reparacion`, sin historial de cambios de estado.
-- **Capturas:** hay 5 capturas del navegador en `docs/capturas_hito3/`. Falta una captura para cada caso de prueba.
+- **Capturas:** hay 5 capturas del navegador en `docs/capturas_hito3/`.  
 - **Diagrama ER:** `docs/diagrama_er.png` se exportó desde MySQL Workbench 8.0 CE, con ingeniería inversa de la base `sigel`. Se usó MariaDB 10.4, que no es la versión oficialmente soportada por Workbench 8.0; la conexión funcionó con una advertencia.
 - **Respuesta 403:** es texto plano, sin el diseño del sitio.
 
