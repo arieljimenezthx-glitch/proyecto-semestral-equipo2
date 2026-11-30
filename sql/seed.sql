@@ -1,13 +1,4 @@
 -- SIGEL · Hito #3 · Datos semilla
--- Ejecutar después de schema.sql y de procedimientos.sql, y antes de cambio_requerimiento.sql.
--- Las cuentas usan la contraseña Demo2026 (solo para la demostración en clase).
--- Los hashes son de password_hash() de PHP; nunca se guarda la contraseña en texto plano.
---
--- Los cinco registros semilla son los que dictó el docente. Los apóstrofes, la ñ, el & y las
--- etiquetas HTML son a propósito: prueban el juego de caracteres, las sentencias preparadas y el escape.
--- PENDIENTE DE CONFIRMAR: los correos de los solicitantes y los motivos de los préstamos no vienen en
--- el enunciado. Se usaron correos con el mismo formato institucional y motivos neutrales.
-
 USE sigel;
 
 INSERT INTO categorias (nombre) VALUES
